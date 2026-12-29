@@ -4,8 +4,28 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:confirm_dialog/confirm_dialog.dart';
-import 'package:alert_dialog/alert_dialog.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+Future<void> showAlert(
+  BuildContext context, {
+  Widget? title,
+  Widget? content,
+  Widget? textOK,
+}) {
+  return showDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: title,
+      content: content == null ? null : SingleChildScrollView(child: content),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(),
+          child: textOK ?? const Text('OK'),
+        ),
+      ],
+    ),
+  );
+}
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -562,7 +582,7 @@ class _HomeState extends State<Home> {
         onToachEventEnable = false;
         await Future.delayed(const Duration(milliseconds: 200));
         if (mounted) {
-          await alert(
+          await showAlert(
             context,
             title: const Text('Congratulations'),
             content: const Text('You won!'),
@@ -614,7 +634,7 @@ class _HomeState extends State<Home> {
     if (won) {
       await Future.delayed(const Duration(milliseconds: 200));
       if (mounted) {
-        await alert(
+        await showAlert(
           context,
           title: const Text('Congratulations'),
           content: const Text('You won!'),
@@ -625,7 +645,7 @@ class _HomeState extends State<Home> {
     if (lose) {
       await Future.delayed(const Duration(milliseconds: 200));
       if (mounted) {
-        await alert(
+        await showAlert(
           context,
           title: const Text('Congratulations'),
           content: const Text('You lose!'),
