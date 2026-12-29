@@ -1,37 +1,29 @@
-import 'dart:io';
 import 'dart:math';
 import 'dart:core';
-import 'dart:async';
-import 'package:flutter/material.dart';
-import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:confirm_dialog/confirm_dialog.dart';
 import 'package:alert_dialog/alert_dialog.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:numberpicker/numberpicker.dart';
-import 'package:flutter/cupertino.dart';
-// import 'package:window_size/window_size.dart';
 
-void main() {
-  // if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
-  //   setWindowTitle("My Desktop App");
-  //   setWindowMinSize(Size(375, 750));
-  //   setWindowMaxSize(Size(600, 1000));
-  // }
-  runApp(App());
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await SystemChrome.setPreferredOrientations([
+    DeviceOrientation.portraitUp,
+    DeviceOrientation.portraitDown,
+  ]);
+  runApp(const App());
 }
 
 class App extends StatelessWidget {
+  const App({super.key});
+
   @override
   Widget build(BuildContext context) {
-    SystemChrome.setPreferredOrientations([
-      DeviceOrientation.portraitUp,
-      DeviceOrientation.portraitDown,
-    ]);
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      home: Home(),
+      home: const Home(),
     );
   }
 }
@@ -56,16 +48,20 @@ double field_indent = 0;
 double cell_size = 0;
 
 class Home extends StatefulWidget {
+  const Home({super.key});
+
   @override
   _HomeState createState() => _HomeState();
 }
 
 class _HomeState extends State<Home> {
-  SharedPreferences prefs;
+  SharedPreferences? prefs;
+  final FixedExtentScrollController _difficultyController =
+      FixedExtentScrollController(initialItem: 0);
 
-  DrawableRoot svgRoot;
+  static const double _pickerItemExtent = 32;
 
-  int difficulty;
+  late int difficulty = 0;
   bool stepOver = false;
 
   double bestCrit = 0;
@@ -81,7 +77,7 @@ class _HomeState extends State<Home> {
   bool onToachEventEnable = true;
   var rgen = new Random();
 
-  List<List<List<List<int>>>> vectors;
+  late List<List<List<List<int>>>> vectors;
   List<Point> currStepSeries = [];
   List<Point> bestStepSeries = [];
   List<Point> userStepSeries = [];
@@ -176,12 +172,9 @@ class _HomeState extends State<Home> {
 
   void SaveBestSeries(bool user) {
     bestStepSeries.clear();
-    stdout.write("$user");
     for (int i = 0; i < currStepSeries.length; i++) {
       bestStepSeries.add(currStepSeries[i]);
-      stdout.write("(${currStepSeries[i].x},${currStepSeries[i].y})");
     }
-    stdout.write("\n");
   }
 
   bool AnalyseSteps(int x, int y, bool user) {
@@ -262,9 +255,69 @@ class _HomeState extends State<Home> {
     return goal;
   }
 
+  void _resetVectors() {
+    vectors = List.generate(
+        maxX * 2 + 1,
+        (i) => List.generate(
+            maxY * 2 + 1, (j) => List.generate(3, (k) => List<int>.filled(3, 0))));
+
+    for (int x = minX; x <= maxX; x++) {
+      for (int y = minY; y <= maxY; y++) {
+        for (int vx = -1; vx <= 1; vx++) {
+          for (int vy = -1; vy <= 1; vy++) {
+            setVectorState(x, y, vx, vy, _FREE_);
+          }
+        }
+      }
+    }
+
+    // set vectors
+    for (int i = minX; i <= maxX; i++) {
+      // top line
+      setVectorState(i, minY, -1, 0, _EXCLUDED_);
+      setVectorState(i, minY, -1, -1, _EXCLUDED_);
+      setVectorState(i, minY, 0, -1, _EXCLUDED_);
+      setVectorState(i, minY, 1, -1, _EXCLUDED_);
+      setVectorState(i, minY, 1, 0, _EXCLUDED_);
+      // center line
+      setVectorState(i, 0, -1, 0, _EXCLUDED_);
+      setVectorState(i, 0, 1, 0, _EXCLUDED_);
+      // bottom line
+      setVectorState(i, maxY, -1, 0, _EXCLUDED_);
+      setVectorState(i, maxY, -1, 1, _EXCLUDED_);
+      setVectorState(i, maxY, 0, 1, _EXCLUDED_);
+      setVectorState(i, maxY, 1, 1, _EXCLUDED_);
+      setVectorState(i, maxY, 1, 0, _EXCLUDED_);
+    }
+    for (int j = minY; j <= maxY; j++) {
+      // left line
+      setVectorState(minX, j, 0, -1, _EXCLUDED_);
+      setVectorState(minX, j, -1, -1, _EXCLUDED_);
+      setVectorState(minX, j, -1, 0, _EXCLUDED_);
+      setVectorState(minX, j, -1, 1, _EXCLUDED_);
+      setVectorState(minX, j, 0, 1, _EXCLUDED_);
+      // right line
+      setVectorState(maxX, j, 0, -1, _EXCLUDED_);
+      setVectorState(maxX, j, 1, -1, _EXCLUDED_);
+      setVectorState(maxX, j, 1, 0, _EXCLUDED_);
+      setVectorState(maxX, j, 1, 1, _EXCLUDED_);
+      setVectorState(maxX, j, 0, 1, _EXCLUDED_);
+    }
+    // top gate
+    setVectorState(0, minY + 1, -1, 0, _EXCLUDED_);
+    setVectorState(0, minY + 1, 1, 0, _EXCLUDED_);
+    // bottom gate
+    setVectorState(0, maxY - 1, -1, 0, _EXCLUDED_);
+    setVectorState(0, maxY - 1, 1, 0, _EXCLUDED_);
+  }
+
   initGame() async {
     prefs = await SharedPreferences.getInstance();
-    save_difficulty = prefs.getInt('difficulty') ?? 2;
+    save_difficulty = prefs!.getInt('difficulty') ?? 2;
+    if (!mounted) return;
+    if (_difficultyController.hasClients) {
+      _difficultyController.jumpToItem(save_difficulty - 2);
+    }
     setState(() {
       stepOver = false;
       onToachEventEnable = true;
@@ -284,75 +337,21 @@ class _HomeState extends State<Home> {
       won = false;
       lose = false;
 
-      vectors = List.generate(
-          maxX * 2 + 1,
-          (i) => List.generate(
-              maxY * 2 + 1,
-              // ignore: deprecated_member_use
-              (j) => List.generate(3, (k) => List(3))));
-
-      for (int x = minX; x <= maxX; x++) {
-        for (int y = minY; y <= maxY; y++) {
-          for (int vx = -1; vx <= 1; vx++) {
-            for (int vy = -1; vy <= 1; vy++) {
-              setVectorState(x, y, vx, vy, _FREE_);
-            }
-          }
-        }
-      }
-
-      // set vectors
-      for (int i = minX; i <= maxX; i++) {
-        // top line
-        setVectorState(i, minY, -1, 0, _EXCLUDED_);
-        setVectorState(i, minY, -1, -1, _EXCLUDED_);
-        setVectorState(i, minY, 0, -1, _EXCLUDED_);
-        setVectorState(i, minY, 1, -1, _EXCLUDED_);
-        setVectorState(i, minY, 1, 0, _EXCLUDED_);
-        // center line
-        setVectorState(i, 0, -1, 0, _EXCLUDED_);
-        setVectorState(i, 0, 1, 0, _EXCLUDED_);
-        // bottom line
-        setVectorState(i, maxY, -1, 0, _EXCLUDED_);
-        setVectorState(i, maxY, -1, 1, _EXCLUDED_);
-        setVectorState(i, maxY, 0, 1, _EXCLUDED_);
-        setVectorState(i, maxY, 1, 1, _EXCLUDED_);
-        setVectorState(i, maxY, 1, 0, _EXCLUDED_);
-      }
-      for (int j = minY; j <= maxY; j++) {
-        // left line
-        setVectorState(minX, j, 0, -1, _EXCLUDED_);
-        setVectorState(minX, j, -1, -1, _EXCLUDED_);
-        setVectorState(minX, j, -1, 0, _EXCLUDED_);
-        setVectorState(minX, j, -1, 1, _EXCLUDED_);
-        setVectorState(minX, j, 0, 1, _EXCLUDED_);
-        // right line
-        setVectorState(maxX, j, 0, -1, _EXCLUDED_);
-        setVectorState(maxX, j, 1, -1, _EXCLUDED_);
-        setVectorState(maxX, j, 1, 0, _EXCLUDED_);
-        setVectorState(maxX, j, 1, 1, _EXCLUDED_);
-        setVectorState(maxX, j, 0, 1, _EXCLUDED_);
-      }
-      // top gate
-      setVectorState(0, minY + 1, -1, 0, _EXCLUDED_);
-      setVectorState(0, minY + 1, 1, 0, _EXCLUDED_);
-      // bottom gate
-      setVectorState(0, maxY - 1, -1, 0, _EXCLUDED_);
-      setVectorState(0, maxY - 1, 1, 0, _EXCLUDED_);
+      _resetVectors();
     });
-  }
-
-  void loadUiImage(String imageAssetPath) async {
-    final String rawSvg = await rootBundle.loadString(imageAssetPath);
-    final DrawableRoot drawableRoot = await svg.fromSvgString(rawSvg, rawSvg);
-    setState(() => svgRoot = drawableRoot);
   }
 
   @override
   void initState() {
     super.initState();
-    loadUiImage('packages/tapball/assets/ball.svg');
+    _resetVectors();
     initGame();
+  }
+
+  @override
+  void dispose() {
+    _difficultyController.dispose();
+    super.dispose();
   }
 
   @override
@@ -366,32 +365,78 @@ class _HomeState extends State<Home> {
           )),
       body: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) {
+          const double pickerHeight = 100;
+          const double bottomHeight = 60;
+          final double availableHeight = max(
+            0.0,
+            constraints.maxHeight - pickerHeight - bottomHeight,
+          );
+          final double fieldWidth = min(constraints.maxWidth, availableHeight / 1.13);
+          field_indent = fieldWidth / ((maxX * 2) * 2);
+          cell_size = (fieldWidth - field_indent * 2) / (maxX * 2);
+          final double fieldHeight = field_indent + maxY * cell_size * 2;
           return Column(
               mainAxisAlignment: MainAxisAlignment.start,
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                GestureDetector(
-                    child: CustomPaint(
-                      painter: Painter(this),
-                      size: Size(constraints.maxWidth,
-                          constraints.maxWidth + cell_size * 2),
+                Center(
+                  child: SizedBox(
+                    width: fieldWidth,
+                    height: fieldHeight,
+                    child: Stack(
+                      children: [
+                        GestureDetector(
+                          onTapUp: (TapUpDetails details) => _onTapUp(details),
+                          child: CustomPaint(
+                            painter: Painter(this),
+                            size: Size(fieldWidth, fieldHeight),
+                          ),
+                        ),
+                        if (cell_size > 0)
+                          Positioned(
+                            left: PointToChoord(ball_x, maxX) - cell_size / 2,
+                            top: PointToChoord(ball_y, maxY) - cell_size / 2,
+                            width: cell_size,
+                            height: cell_size,
+                            child: IgnorePointer(
+                              child: SvgPicture.asset(
+                                'assets/ball.svg',
+                                fit: BoxFit.contain,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
-                    onTapUp: (TapUpDetails details) => _onTapUp(details)),
+                  ),
+                ),
                 Spacer(),
-                NumberPicker(
-                  value: save_difficulty,
-                  minValue: 2,
-                  maxValue: 9,
-                  step: 1,
-                  onChanged: (value) async {
-                    await prefs.setInt('difficulty', value);
-                    setState(() {
-                      save_difficulty = value;
-                    });
-                  },
+                SizedBox(
+                  height: pickerHeight,
+                  child: ListWheelScrollView.useDelegate(
+                    controller: _difficultyController,
+                    itemExtent: _pickerItemExtent,
+                    diameterRatio: 1.5,
+                    physics: const FixedExtentScrollPhysics(),
+                    onSelectedItemChanged: (index) async {
+                      final value = index + 2;
+                      await prefs?.setInt('difficulty', value);
+                      if (!mounted) return;
+                      setState(() => save_difficulty = value);
+                    },
+                    childDelegate: ListWheelChildBuilderDelegate(
+                      childCount: 8,
+                      builder: (context, index) {
+                        final value = index + 2;
+                        return Center(
+                          child: Text('$value',
+                              style: const TextStyle(fontSize: 20)),
+                        );
+                      },
+                    ),
+                  ),
                 ),
                 Padding(
-                  padding: EdgeInsets.fromLTRB(20, 20, 20, 20),
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
                   child: Text('Difficulty',
                       style: TextStyle(fontWeight: FontWeight.bold)),
                 ),
@@ -515,6 +560,16 @@ class _HomeState extends State<Home> {
 
       if (won) {
         onToachEventEnable = false;
+        await Future.delayed(const Duration(milliseconds: 200));
+        if (mounted) {
+          await alert(
+            context,
+            title: const Text('Congratulations'),
+            content: const Text('You won!'),
+            textOK: const Text('ok'),
+          );
+        }
+        return;
       }
 
       if (isStepOver(ball_x, ball_y)) {
@@ -544,9 +599,9 @@ class _HomeState extends State<Home> {
         onToachEventEnable = false;
       } else {
         for (int i = 0; i < bestStepSeries.length; i++) {
-          await Future.delayed(const Duration(milliseconds: 200), () {
-            MoveBall(bestStepSeries[i].x, bestStepSeries[i].y, _USED_);
-          });
+          await Future.delayed(const Duration(milliseconds: 200));
+          if (!mounted) return;
+          MoveBall(bestStepSeries[i].x, bestStepSeries[i].y, _USED_);
         }
       }
       if (lose) {
@@ -556,26 +611,34 @@ class _HomeState extends State<Home> {
       }
       stepOver = false;
     }
-    if (won)
-      await Future.delayed(const Duration(milliseconds: 200), () {
-        alert(context,
-            title: Text('Congratulations'),
-            content: Text('You won!'),
-            textOK: Text('ok'));
-      });
-    if (lose)
-      await Future.delayed(const Duration(milliseconds: 200), () {
-        alert(context,
-            title: Text('Congratulations'),
-            content: Text('You lose!'),
-            textOK: Text('ok'));
-      });
+    if (won) {
+      await Future.delayed(const Duration(milliseconds: 200));
+      if (mounted) {
+        await alert(
+          context,
+          title: const Text('Congratulations'),
+          content: const Text('You won!'),
+          textOK: const Text('ok'),
+        );
+      }
+    }
+    if (lose) {
+      await Future.delayed(const Duration(milliseconds: 200));
+      if (mounted) {
+        await alert(
+          context,
+          title: const Text('Congratulations'),
+          content: const Text('You lose!'),
+          textOK: const Text('ok'),
+        );
+      }
+    }
   }
 }
 
 class Painter extends CustomPainter {
   Painter(this.hs);
-  _HomeState hs;
+  final _HomeState hs;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -627,7 +690,7 @@ class Painter extends CustomPainter {
     canvas.drawArc(rect, pi, pi, true, paint);
 
     // draw field borders
-    paint.color = Colors.grey[800];
+    paint.color = Colors.grey.shade800;
 
     canvas.drawLine(Offset(field_indent, field_indent),
         Offset(maxX * cell_size * 2 + field_indent, field_indent), paint);
@@ -680,7 +743,7 @@ class Painter extends CustomPainter {
                       hs.PointToChoord(y + vy, maxY)),
                   paint);
             } else if (state == _USED_USER_) {
-              paint.color = Colors.blue[900];
+              paint.color = Colors.blue.shade900;
               canvas.drawLine(
                   Offset(hs.PointToChoord(x, maxX), hs.PointToChoord(y, maxY)),
                   Offset(hs.PointToChoord(x + vx, maxX),
@@ -694,7 +757,7 @@ class Painter extends CustomPainter {
                       hs.PointToChoord(y + vy, maxY)),
                   paint);
             } else if (state == _ANALYSED_) {
-              paint.color = Colors.indigo[200];
+              paint.color = Colors.indigo.shade200;
               canvas.drawLine(
                   Offset(hs.PointToChoord(x, maxX), hs.PointToChoord(y, maxY)),
                   Offset(hs.PointToChoord(x + vx, maxX),
@@ -716,22 +779,10 @@ class Painter extends CustomPainter {
         cell_size / 2,
         paint);
 
-    Size desiredSize = Size(cell_size, cell_size);
-    canvas.save();
-    canvas.translate(hs.PointToChoord(hs.ball_x, maxX) - cell_size / 2,
-        hs.PointToChoord(hs.ball_y, maxY) - cell_size / 2);
-
-    Size svgSize = hs.svgRoot.viewport.size;
-    var matrix = Matrix4.identity();
-    matrix.scale(
-        desiredSize.width / svgSize.width, desiredSize.height / svgSize.height);
-    canvas.transform(matrix.storage);
-    hs.svgRoot.draw(canvas, Rect.zero);
-    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(CustomPainter old) {
+  bool shouldRepaint(covariant CustomPainter oldDelegate) {
     return true;
   }
 }
